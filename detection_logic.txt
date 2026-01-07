@@ -1,0 +1,74 @@
+Detection logic — IDS/IPS (Project Security)
+
+This document describes the detection approaches implemented in the project for common network and host behaviors, including thresholds, time windows, and steps taken to reduce false positives.
+
+1. Port scanning detection
+
+Objective: detect horizontal and vertical port scans conducted by remote hosts.
+
+Detection approach:
+- Monotonic connection attempts are aggregated per source IP by destination port and destination host.
+- Track two primary metrics:
+  - Unique destination ports probed by a source IP within a sliding time window (e.g., 60 seconds)
+  - Rapid sequential connection attempts to different ports on the same host (vertical scan pattern)
+
+Suggested thresholds (default-like, configurable):
+- Low-confidence scanner: > 10 unique ports within 60 seconds → monitor/alert
+- Medium-confidence scanner: > 25 unique ports within 60 seconds → alert
+- High-confidence scanner: > 100 unique ports within 60 seconds → block
+
+False-positive mitigation:
+- Whitelisting: allowlist known scanners, monitoring systems, and internal scanners via a whitelist file
+- Rate-limiting exceptions: if an upstream NAT is known to proxy many hosts, apply aggregate heuristics by public IP
+- Historical profiling: if a source IP has a history of benign activity, require a higher threshold to alert
+
+2. SYN flood detection
+
+Objective: detect high-rate TCP SYN floods intended to exhaust connection tables or overwhelm service capacity.
+
+Detection approach:
+- Monitor SYN packet rates per destination IP/port and per source IP.
+- Maintain sliding counters of SYNs and completed connections. A high SYN-to-ACK ratio indicates potential SYN flood.
+
+Suggested thresholds:
+- Elevated SYN rate: > 500 SYNs to a single target port within 10 seconds → alert
+- High-confidence flood: > 2,000 SYNs within 10 seconds OR SYN:ACK completion ratio > 20:1 → block
+
+False-positive mitigation:
+- Track SYN completion: legitimate connection storms typically create a proportionate number of SYN-ACK/ACK handshakes; prefer blocking only when completion ratio is unusually low
+- Service bursts: correlate with known maintenance or scheduled load tests (allowlist maintenance windows)
+- Adaptive thresholds: increase threshold during observed maintenance periods or for well-known high-traffic services
+
+3. File and directory modification detection
+
+Objective: detect unauthorized or suspicious modifications to monitored files / directories (e.g., webroot, config dirs).
+
+Detection approach:
+- Use inotify to watch configured paths for events: create, delete, modify, attribute change
+- Normalize events into file-modification events containing: path, event type, process owner (if available), timestamp
+
+Suggested thresholds and policies:
+- Single critical-file modification with elevated confidence (e.g., critical config file) → alert immediately
+- Bulk write operations in a short window (e.g., >10 file writes in 30 seconds in a monitored directory) → alert/block depending on policy
+
+False-positive mitigation:
+- Authorized change lists: support a whitelist of expected maintenance IPs and users
+- Event deduplication: collapse repeated modifications from the same process into a single alert to reduce noise
+- Scheduled maintenance windows and allowlists for automated deploy pipelines (CI/CD) to avoid alerting on legitimate mass updates
+
+4. General false-positive mitigation strategies
+
+- Multi-signal correlation: prefer actions when multiple independent signals concur (e.g., port scan + unusual file modifications from same source identity)
+- Grace periods and graduated responses: start with monitoring/alerting before escalating to blocking
+- Configurable confidence scoring: each detector emits an estimated confidence score; the decision engine combines scores before taking aggressive action
+- Logging and audit trail: every action includes metadata explaining the reason and thresholds used so that rules can be tuned post-incident
+
+5. Operational notes
+
+- Thresholds and time windows are intentionally conservative by default; they should be adjusted for the deployed environment based on baseline traffic and operational risk appetite.
+- Blocking actions are time-limited and logged to allow automatic unblocking or manual review.
+- Testing in a controlled lab environment is required before enabling automatic blocking in production. See `usage.txt` for safe testing recommendations.
+
+---
+
+This document provides conceptual detection logic; see `detectors/` for concrete implementation details and the configuration file for exact threshold values used by your instance.

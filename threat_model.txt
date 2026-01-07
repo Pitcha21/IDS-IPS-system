@@ -1,0 +1,43 @@
+Threat model — IDS/IPS (Project Security)
+
+This document outlines the threat model and scope for the IDS/IPS project: the assumed attacker capabilities, the classes of attacks the system is designed to detect and mitigate, attacks that are out-of-scope, and key assumptions and limitations.
+
+1. Attacker capabilities (assumed)
+
+- Remote network access: the attacker may originate network traffic from arbitrary public IPs and attempt reconnaissance or exploitation over TCP/UDP.
+- Moderate resources: attacker may perform active scanning (port scans, SYN floods) and scripted attacks but does not possess unlimited bandwidth or the ability to trivially bypass IP-based blocking at large scale.
+- No local privileged access: the attacker does not have direct root-level access to the monitored host (this is an out-of-scope assumption for host integrity).
+- Limited evasion sophistication: attacker may attempt simple evasion techniques (rate throttling, slow scanning), but advanced evasive tactics (protocol mimicry, encrypted covert channels over permitted ports) are less emphasized.
+
+2. Covered attack types
+
+- Network-based reconnaissance and scanning (horizontal and vertical port scans)
+- TCP SYN floods and connection-flooding attacks targeted at availability
+- Unauthorized access attempts and suspicious connection patterns (e.g., repeated SSH connection attempts suggest brute-force)
+- Host-based suspicious file or directory modifications, indicating possible compromise or tampering
+- Combined signals that correlate network and host anomalies to increase confidence of malicious activity
+
+3. Out-of-scope attacks
+
+- Sophisticated low-and-slow attacks that mimic normal traffic at human speeds and fully evade behavioral heuristics
+- Attacks that require deep packet inspection of encrypted content (TLS) beyond metadata and handshake analysis
+- Insider threats where an attacker has legitimate credentials and normal-looking activity at user-level
+- Kernel-level or firmware-level attacks that subvert monitoring (e.g., rootkits that tamper with inotify or network stacks)
+- Large-scale distributed denial-of-service (DDoS) from globally distributed botnets that overwhelm infrastructure beyond the capability of host-based counters and iptables rules
+
+4. Assumptions and limitations
+
+- Privileged operations: Blocking requires root privileges and correct host firewall tooling. The system assumes administrators will run it with necessary privileges in a controlled environment.
+- Host-level focus: This project is primarily host-centric (single host IDS/IPS), so it is not a replacement for network-wide IDS or cloud provider DDoS protections.
+- Evasion and false positives: Behavioral heuristics can be evaded; the system is designed to minimize false positives via whitelists and correlation, but false positives are possible, especially in high-change environments.
+- Performance and scale: The implementation targets small- to medium-scale deployments and teaching labs. It is not optimized for very high throughput, high-performance traffic analysis at carrier-grade scale.
+
+5. Defensive posture
+
+- Detection-first: The system favors detection and alerting as the first step; blocking is configurable and applied conservatively to avoid disrupting legitimate services.
+- Auditable actions: Every blocking operation is logged with the triggers and thresholds used to make the decision.
+- Tunability: Thresholds, whitelists, and response policies are configurable so operators can calibrate behavior to their environment.
+
+---
+
+This threat model is intended to guide deployment expectations and tuning efforts; do not use this project as a sole protective control for high-risk production systems without proper risk assessment and defense-in-depth measures.

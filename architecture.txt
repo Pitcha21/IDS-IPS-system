@@ -1,0 +1,49 @@
+System architecture — IDS/IPS (Project Security)
+
+1. Global system design
+
+This project is designed as a modular IDS/IPS that runs on a single Linux host. It follows a pipeline architecture with well-separated responsibilities:
+
+- Event sources (detectors): modules monitor different inputs (network sockets, pcap inputs if present, and filesystem events) and emit structured events.
+- Normalization layer: events are normalized into a common JSON event schema so downstream components can evaluate them uniformly.
+- Decision engine: a configuration-driven evaluator applies thresholds, time-window aggregation, and white/blacklist checks to determine whether to escalate an event.
+- Action/Response layer: based on decisions, actions are executed (log, alert, block). Blocking is performed through system tooling (see OS interaction section).
+- Persistence & visibility: events are persisted to `data/events.json` and optionally surfaced to a local dashboard or external alert endpoints.
+
+2. Interaction with the operating system
+
+The project is intentionally minimal and integrates with native OS utilities to enact blocking and efficient event monitoring:
+
+- iptables / nftables: When a decision requires network-level blocking, the system issues commands compatible with the host firewall (commonly `iptables` or `nft` depending on the distribution). The project assumes root privileges are available during such operations and that the environment uses the legacy `iptables` or an equivalent wrapper. The system constructs rules to DROP or REJECT connections from offending IP addresses or ranges.
+
+- ipset: For efficient bulk blocking of many IPs or CIDR blocks, the system uses `ipset` where available. `ipset` allows large sets of addresses to be added atomically to a set and referenced by firewall rules, reducing rule churn and improving performance.
+
+- inotify / filesystem monitoring: Filesystem detectors rely on inotify (via Python bindings or subprocess tools) to receive near-real-time notifications of file and directory changes. This is effective for detecting unexpected modifications to monitored paths (e.g., sensitive configuration directories, webroots).
+
+Notes about privileges and compatibility:
+- Firewall and ipset operations require elevated privileges; the system does not attempt privilege escalation and expects to be run by an administrator or via a controlled privilege delegation mechanism.
+- Areas that operate via subprocess should be validated in the host environment; packaging and system differences (iptables vs nftables) are documented in `usage.txt`.
+
+3. Data flow (detection → decision → blocking → alerting)
+
+- Detection: A detector observes activity (e.g., a high rate of SYN packets, a sequence of TCP connect attempts, or a file modification event) and emits an event with metadata: timestamp, source IP, destination port, event type, and detector confidence.
+
+- Aggregation & correlation: Events are aggregated by the decision engine using sliding windows and counters keyed by relevant attributes (e.g., source IP). Aggregation windows and thresholds are configurable.
+
+- Decisioning: The decision engine evaluates aggregates against configured rules. Typical rules combine a threshold (e.g., X events in Y seconds) with additional constraints (e.g., exclude whitelist, minimum confidence score). Decisions may be labeled as: monitor, alert, or block.
+
+- Blocking: If the decision is block, the action layer attempts to add the offending IP to an `ipset` or inserts a temporary `iptables` rule. Blocking includes time-limited expirations and logging to allow automated unblocking policies.
+
+- Alerting: Every escalated event is logged to persistent storage and, depending on configuration, an alert is emitted through the alerts subsystem (console, files, Discord webhook, or other configured notification channels).
+
+- Visibility & audit: All actions and the rationale (why a rule triggered) are recorded to event logs to support post-incident analysis and reduce false positives via tuning.
+
+4. Extensibility and separation of concerns
+
+- Detectors are implemented as discrete modules and can be extended to support additional protocols or sensors (e.g., HTTP, DNS).
+- The decision engine is configuration-driven to enable rule tuning without code changes.
+- The action layer abstracts firewall interactions so that additional blocking backends can be added (cloud firewall APIs, WAFs) without changing detectors.
+
+---
+
+This text explains the conceptual architecture and the OS-level interactions used by the implementation; see the code in `detectors/`, `firewall/`, and `alerts/` for concrete implementation details.

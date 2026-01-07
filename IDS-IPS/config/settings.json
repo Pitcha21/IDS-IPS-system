@@ -1,0 +1,10 @@
+{
+    "discord_webhook": "",
+    "discord_bot_token": "",
+    "discord_admin_channel": "",
+
+    "ai_enabled": true,
+    "whitelist": [],
+    "ssh_fail_threshold": 3,
+    "portscan_ban": true
+}

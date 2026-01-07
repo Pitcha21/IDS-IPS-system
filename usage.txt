@@ -1,0 +1,94 @@
+Usage, configuration, and safe testing — IDS/IPS (Project Security)
+
+1. Environment requirements (Linux)
+
+- Operating system: modern Linux distribution (Debian/Ubuntu, CentOS, Fedora). Kernel with inotify support.
+- Privileges: root or equivalent for firewall operations (iptables/ipset) when blocking is enabled.
+- Tools: Python 3.8+ recommended; `iptables`, `ipset`, and `inotify-tools` (or equivalent Python libraries).
+- Disk: modest persistent storage to retain event logs in `data/events.json`.
+
+2. Installation steps (quick)
+
+1. Clone repository and change into project directory.
+2. Create a Python virtual environment and activate it:
+   python3 -m venv venv
+   source venv/bin/activate
+3. Install Python dependencies:
+   pip install -r requirements.txt
+4. Verify system tools are installed:
+   sudo apt-get install -y ipset iptables inotify-tools
+5. Configure settings (see configuration section below).
+
+3. Configuration explanation (`config.yaml` / `config/settings.json`)
+
+This project supports a configuration-driven approach. While the repository ships with `config/settings.json`, the following outlines the expected configuration concepts that a `config.yaml` would typically contain:
+
+- detectors:
+  - portscan:
+    - enabled: true
+    - thresholds:
+      - low: {ports: 10, window: 60}
+      - medium: {ports: 25, window: 60}
+      - high: {ports: 100, window: 60}
+  - syn_flood:
+    - enabled: true
+    - thresholds:
+      - alert_rate: 500 # SYNs in 10s
+      - block_rate: 2000 # SYNs in 10s
+  - file_monitor:
+    - enabled: true
+    - paths: ["/var/www", "/etc"]
+    - bulk_write_threshold: {files: 10, window: 30}
+
+- actions:
+  - block:
+    - enabled: true
+    - method: ipset
+    - block_duration_seconds: 3600
+  - alert:
+    - enabled: true
+    - webhook_url: "https://hooks.example/notify"
+
+- whitelist:
+  - ip: ["192.0.2.5"]
+  - users: ["deploy-bot"]
+
+Notes:
+- If your instance uses `config/settings.json` (shipped), map the same keys to the `config.yaml` structure above when converting.
+- Keep configuration files outside of source control if they contain secrets (webhooks, tokens).
+
+4. Run instructions
+
+1. Activate the virtual environment:
+   source venv/bin/activate
+2. (Optional) Run the dashboard in a separate terminal:
+   cd dashboard && python app.py
+3. Start the main process:
+   python main.py
+
+Operational notes:
+- Run with root privileges only if you intend to enable blocking; otherwise run as an unprivileged user for monitoring-only mode.
+- Use log rotation for event files; logs can grow during high-activity periods.
+
+5. Safe testing recommendations (lab only) ⚠️
+
+- Always test in an isolated lab or VM that can be safely taken offline. Never test active blocking against production hosts or external networks.
+- Use local test tools (e.g., `nmap` for port scans, `hping3` for SYN floods, and `inotifywait` for file events) to validate detector behavior.
+- Start with monitoring-only mode (disable automatic blocking) and validate that detections and alerts match expectations before enabling blocking policies.
+- Use short block durations during testing (e.g., 60–300 seconds) to reduce the risk of accidental long-term denial of service.
+- Keep a separate administrator console (serial/console access) to recover a device that becomes unreachable due to misconfigured blocking rules.
+
+6. Troubleshooting tips
+
+- Firewall tool mismatches: if your distribution uses `nftables`, verify that `iptables` compatibility layers or appropriate commands are present.
+- False positives: examine `data/events.json` and detector logs to tune thresholds and add whitelists for expected activity.
+- Permissions errors: confirm the process user has the required privileges or use controlled `sudo` rules for specific blocking commands.
+
+7. Safety and legal considerations
+
+- Conduct testing only on systems you own or have explicit permission to test.
+- Respect privacy and legal restrictions; do not run destructive or intrusive tests against third-party systems.
+
+---
+
+If you need a sample `config.yaml` structure written out for documentation or lab exercises, request it separately; this file intentionally documents the configuration concepts without generating project code or configuration files.
